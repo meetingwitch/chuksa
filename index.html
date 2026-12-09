@@ -87,7 +87,13 @@ label textarea{resize:vertical;min-height:72px;line-height:1.5}
 #gate ol{padding-left:20px;font-size:15px;line-height:1.7}
 #gate code{background:var(--blush);padding:1px 6px;border-radius:6px;font-size:14px}
 #gate a{color:var(--rib)}
-#gerr{color:var(--rib);font-weight:700;min-height:1.4em;margin:0}
+#gerr,#perr,#lerr{color:var(--rib);font-weight:700;min-height:1.4em;margin:0}
+#gate form[hidden],#gate [hidden]{display:none}
+#pinGate,#lockForm{display:grid;gap:12px;margin:18px 0}
+#lockBox{max-width:620px;margin:4vh auto;padding:0 18px 32px}
+#lockBox[hidden]{display:none}
+#lockBox h2{font:700 26px/1.25 "Gowun Batang",serif;margin:0}
+body:not(.locked) #lockBox:not([hidden])~main{display:none}
 body.locked main,body.locked #newBtn,body.locked #lockBtn,body.locked #syncTxt{display:none}
 body.locked #gate{display:block}
 header .ghost{color:var(--ribink);border-color:color-mix(in srgb,var(--ribink) 45%,transparent)}
@@ -110,6 +116,12 @@ textarea#aiOut{width:100%;min-height:200px;border:1px solid var(--line);resize:v
 <section id="gate">
   <h2>잠긴 원고함입니다</h2>
   <p>원고는 비공개 깃허브 저장소에 있습니다. 그 저장소에 접근할 수 있는 개인 토큰을 넣어야 열립니다. 토큰은 이 기기 브라우저에만 저장됩니다.</p>
+  <form id="pinGate" autocomplete="off" hidden>
+    <label>잠금 비밀번호<input id="p_pin" type="password" required></label>
+    <p id="perr" role="alert"></p>
+    <button class="pri" type="submit" id="pbtn">열기</button>
+    <button class="ghost" type="button" id="newTok">비밀번호를 잊었어요 · 토큰으로 새로 연결</button>
+  </form>
   <form id="gform" autocomplete="off">
     <label>저장소 주인 (깃허브 아이디)<input id="g_owner" value="meetingwitch" required></label>
     <label>원고 저장소 (Private)<input id="g_repo" value="chuksa-data" required></label>
@@ -117,7 +129,7 @@ textarea#aiOut{width:100%;min-height:200px;border:1px solid var(--line);resize:v
     <p id="gerr" role="alert"></p>
     <button class="pri" type="submit" id="gbtn">열기</button>
   </form>
-  <p class="small"><b>토큰 만드는 법</b> (처음 한 번)</p>
+  <div id="tokHelp"><p class="small"><b>토큰 만드는 법</b> (처음 한 번)</p>
   <ol class="small">
     <li><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">깃허브 › Fine-grained token 만들기</a>를 엽니다.</li>
     <li>Token name은 <code>축사함</code>, Expiration은 원하는 기간(예: 1년)으로 둡니다.</li>
@@ -125,7 +137,17 @@ textarea#aiOut{width:100%;min-height:200px;border:1px solid var(--line);resize:v
     <li>Permissions › Repository permissions › <b>Contents</b>를 <b>Read and write</b>로 바꿉니다. 다른 권한은 건드리지 않습니다.</li>
     <li>Generate token을 누르고 나온 값을 위 칸에 붙여 넣습니다. 휴대폰에서도 같은 토큰을 쓰면 됩니다.</li>
   </ol>
-  <p class="small">공용 PC에서는 다 쓴 뒤 오른쪽 위 <b>잠그기</b>를 누르세요. 토큰을 잃어버리면 깃허브에서 그 토큰만 지우면 됩니다.</p>
+  <p class="small">오른쪽 위 <b>잠그기</b>를 처음 누르면 잠금 비밀번호를 정합니다. 그다음부터는 그 비밀번호만 넣으면 다시 열립니다.</p></div>
+</section>
+<section id="lockBox" hidden>
+  <form id="lockForm" autocomplete="off">
+    <h2>잠금 비밀번호 정하기</h2>
+    <p class="small" style="margin:0">이 기기에서 다시 열 때 쓸 비밀번호입니다. 토큰은 이 비밀번호로 암호화해 이 기기에만 남고, 화면과 원고 사본은 지워집니다.</p>
+    <label>비밀번호 (4자 이상)<input id="l_pin" type="password"></label>
+    <label>한 번 더<input id="l_pin2" type="password"></label>
+    <p id="lerr" role="alert"></p>
+    <div class="bar"><button class="pri" type="submit">정하고 잠그기</button><button type="button" id="lockCancel">취소</button><span class="grow"></span><button class="ghost" type="button" id="unlinkBtn">이 기기 연결 완전히 끊기</button></div>
+  </form>
 </section>
 <main>
   <aside>
@@ -372,14 +394,46 @@ async function start(){
     if(pending)push();else sync("최신");note("")}
   catch(e){if(e.code==="auth"||e.code==="repo"){if(!items.size){lock(e.message);return}}
     sync("오프라인");note("깃허브에 연결하지 못해 이 기기에 남은 사본을 보여 줍니다. ("+(e.message||e)+")");drawList()}}
+/* 잠금: 토큰을 잠금 비밀번호로 암호화해 이 기기에 남기고, 화면과 원고 사본은 지운다 */
+const ENC="chuksa_gh_enc";
+const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))), unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function keyFrom(pin,salt){const k=await crypto.subtle.importKey("raw",new TextEncoder().encode(pin),"PBKDF2",false,["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:250000,hash:"SHA-256"},k,{name:"AES-GCM",length:256},false,["encrypt","decrypt"])}
+async function seal(pin,obj){const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=await crypto.subtle.encrypt({name:"AES-GCM",iv},await keyFrom(pin,salt),new TextEncoder().encode(JSON.stringify(obj)));
+  return{salt:b64(salt),iv:b64(iv),ct:b64(ct)}}
+async function unseal(pin,e){const pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(e.iv)},await keyFrom(pin,unb64(e.salt)),unb64(e.ct));return JSON.parse(new TextDecoder().decode(pt))}
+const getEnc=()=>{try{return JSON.parse(localStorage.getItem(ENC)||"null")}catch(e){return null}};
+function showGate(mode){$("pinGate").hidden=mode!=="pin";$("gform").hidden=mode==="pin";$("tokHelp").hidden=mode==="pin"}
+function lock(msg){document.body.classList.add("locked");$("lockBox").hidden=true;
+  if(getEnc()){showGate("pin");$("perr").textContent=msg||"";setTimeout(()=>$("p_pin").focus(),50)}
+  else{showGate("token");$("gerr").textContent=msg||"";if(cfg){$("g_owner").value=cfg.owner;$("g_repo").value=cfg.repo}}}
+function wipe(){try{localStorage.removeItem(CFG);localStorage.removeItem(CACHE)}catch(e){}
+  cfg=null;items.clear();deleted={};sha=null;pending=false;cur=null;$("form").hidden=true;$("none").style.display="block";document.body.classList.remove("editing");drawList()}
+async function settle(){flush();if(pending){await push();for(let i=0;i<20&&(pending||pushing);i++)await new Promise(r=>setTimeout(r,250))}return !pending}
 $("gform").onsubmit=async e=>{e.preventDefault();$("gerr").textContent="";$("gbtn").disabled=true;
   const prev=cfg;cfg={owner:$("g_owner").value.trim(),repo:$("g_repo").value.trim(),token:$("g_token").value.trim()};
-  try{await pull();localStorage.setItem(CFG,JSON.stringify(cfg));$("g_token").value="";items.clear();deleted={};sha=null;pending=false;await start()}
+  try{await pull();localStorage.setItem(CFG,JSON.stringify(cfg));localStorage.removeItem(ENC);$("g_token").value="";items.clear();deleted={};sha=null;pending=false;await start()}
   catch(err){cfg=prev;$("gerr").textContent=err.message||String(err)}
   $("gbtn").disabled=false};
-$("lockBtn").onclick=()=>{flush();if(pending&&!confirm("아직 깃허브에 저장되지 않은 변경이 있습니다. 그래도 잠글까요?"))return;
-  try{localStorage.removeItem(CFG);localStorage.removeItem(CACHE)}catch(e){}cfg=null;items.clear();deleted={};sha=null;pending=false;cur=null;
-  $("form").hidden=true;document.body.classList.remove("editing");drawList();lock("")};
+$("pinGate").onsubmit=async e=>{e.preventDefault();$("perr").textContent="";$("pbtn").disabled=true;
+  try{const c=await unseal($("p_pin").value,getEnc());cfg=c;localStorage.setItem(CFG,JSON.stringify(cfg));$("p_pin").value="";await start()}
+  catch(err){$("perr").textContent=err&&err.name==="OperationError"?"비밀번호가 맞지 않습니다.":(err.message||String(err))}
+  $("pbtn").disabled=false};
+$("newTok").onclick=()=>{showGate("token");$("g_token").focus()};
+$("lockBtn").onclick=async()=>{
+  if(getEnc()){if(!await settle()){note("저장되지 않은 변경이 있어 잠그지 않았습니다. 인터넷 연결을 확인한 뒤 다시 눌러 주세요.");return}
+    wipe();lock("");return}
+  $("lockBox").hidden=false;$("l_pin").value="";$("l_pin2").value="";$("lerr").textContent="";$("l_pin").focus()};
+$("lockCancel").onclick=()=>{$("lockBox").hidden=true};
+$("lockForm").onsubmit=async e=>{e.preventDefault();const a=$("l_pin").value,b=$("l_pin2").value;
+  if(a.length<4){$("lerr").textContent="4자 이상으로 정해 주세요.";return}
+  if(a!==b){$("lerr").textContent="두 번 입력한 비밀번호가 다릅니다.";return}
+  if(!await settle()){$("lerr").textContent="저장되지 않은 변경이 있어 잠그지 않았습니다. 잠시 뒤 다시 눌러 주세요.";return}
+  localStorage.setItem(ENC,JSON.stringify(await seal(a,cfg)));wipe();lock("")};
+$("unlinkBtn").onclick=async()=>{const b=$("unlinkBtn");
+  if(b.dataset.armed!=="1"){b.dataset.armed="1";b.textContent="정말 끊기 (토큰을 다시 넣어야 함)";setTimeout(()=>{b.dataset.armed="";b.textContent="이 기기 연결 완전히 끊기"},4000);return}
+  await settle();try{localStorage.removeItem(ENC)}catch(e){}wipe();lock("")};
 document.addEventListener("visibilitychange",()=>{if(document.hidden){if(pending)push()}else if(Date.now()-lastPull>20000)refresh()});
 window.addEventListener("focus",()=>{if(Date.now()-lastPull>20000)refresh()});
 window.addEventListener("online",()=>{pending?push():refresh()});
