@@ -44,7 +44,7 @@ aside{border-right:1px solid var(--line);padding:16px;display:flex;flex-directio
 .item:hover{background:var(--blush)}.item[aria-current=true]{background:var(--blush);border-color:var(--rib)}
 .date{font:700 24px/1 "Gowun Batang",serif;color:var(--rib);text-align:center;white-space:nowrap}
 .date small{display:block;font:500 12px/1.4 "Noto Sans KR",sans-serif;color:var(--mute);margin-top:4px}
-.item b{display:block;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-weight:700;overflow:hidden;line-height:1.35;margin-bottom:3px}
 .meta{font-size:13px;color:var(--mute);display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .st{font-size:12px;font-weight:700;padding:1px 8px;border-radius:999px;border:1px solid currentColor;white-space:nowrap}
 .st.요청{color:var(--warn)}.st.작성중{color:var(--rib)}.st.검토{color:var(--warn)}.st.확정{color:var(--ok)}.st.완료{color:var(--mute)}
@@ -99,8 +99,26 @@ body.locked #gate{display:block}
 header .ghost{color:var(--ribink);border-color:color-mix(in srgb,var(--ribink) 45%,transparent)}
 #syncTxt{font-size:13px;opacity:.85;white-space:nowrap}
 textarea#aiOut{width:100%;min-height:200px;border:1px solid var(--line);resize:vertical;color:var(--ink)}
+.vkick{display:flex;gap:10px;align-items:center;flex-wrap:wrap;color:var(--mute);font-size:14px;margin:0 0 6px}
+.vtitle{font:700 clamp(26px,3.2vw,38px)/1.2 "Gowun Batang",serif;margin:0 0 16px}
+.vtools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.vtools .grow{flex:1}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:12px;padding:3px;gap:3px;background:var(--card)}
+.seg[hidden],.vers[hidden],#view[hidden]{display:none}
+.seg button{border:0;min-height:40px;padding:0 18px;border-radius:9px;background:transparent;font-weight:700;color:var(--mute)}
+.seg button[aria-selected=true]{background:var(--rib);color:var(--ribink)}
+.vers{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:14px}
+.vers button{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;column-gap:10px;text-align:left;padding:10px 12px;min-height:58px;border-radius:12px}
+.vers button b{grid-row:1/3;font:700 24px/1 "Gowun Batang",serif;color:var(--rib);align-self:center}
+.vers button span{font-size:13px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vers button em{font-style:normal;font-weight:700;font-size:14px}
+.vers button em.off{color:var(--warn)}
+.vers button[aria-pressed=true]{border-color:var(--rib);background:var(--blush);box-shadow:inset 0 0 0 1px var(--rib)}
+#vBody{padding:22px 24px 28px;font:19px/2 "Gowun Batang",serif;white-space:pre-wrap}
+#vMemo{margin-top:12px}
+.mback{display:none;margin-bottom:10px}
 @media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}aside{border-right:0}
- body.editing aside{display:none}body:not(.editing) section#ed{display:none}#back{display:inline-block}}
+ body.editing aside{display:none}.mback{display:inline-block}.vers{display:flex;overflow-x:auto;padding-bottom:4px}.vers button{flex:0 0 140px}body:not(.editing) section#ed{display:none}#back{display:inline-block}}
 @media(prefers-reduced-motion:no-preference){.item{transition:background .15s}}
 </style>
 </head>
@@ -157,10 +175,28 @@ textarea#aiOut{width:100%;min-height:200px;border:1px solid var(--line);resize:v
   </aside>
   <section id="ed">
     <div id="none"><p>원고를 고르거나 새로 만드세요</p>왼쪽 목록에서 행사를 누르면 원고가 열립니다.</div>
+    <div id="view" hidden>
+      <button id="vBack" class="ghost mback" type="button">← 목록</button>
+      <p class="vkick"><span id="vStatus"></span><span id="vKick"></span></p>
+      <h2 class="vtitle" id="vTitle"></h2>
+      <div class="vtools">
+        <div class="seg" id="vLen" role="tablist" aria-label="길이"></div>
+        <span class="grow"></span>
+        <button class="pri" id="vRead" type="button">낭독 모드</button>
+        <button id="vCopy" type="button">이 버전 복사</button>
+        <button id="vEdit" type="button">편집</button>
+      </div>
+      <div class="vers" id="vVer" aria-label="버전"></div>
+      <article class="paper">
+        <div class="ptop"><strong id="vName"></strong><span id="vStat"></span></div>
+        <div id="vBody"></div>
+      </article>
+      <p class="small" id="vMemo"></p>
+    </div>
     <div id="form" hidden>
       <div class="bar">
         <button id="back" class="ghost" type="button">← 목록</button>
-        <span class="saved grow" id="saved"></span>
+        <button id="toView" class="ghost" type="button">← 보기</button><span class="saved grow" id="saved"></span>
         <button id="readBtn" type="button">낭독 모드</button>
         <button id="copyBtn" type="button">본문 복사</button>
         <button id="dupBtn" type="button">복제</button>
@@ -232,7 +268,7 @@ function dlabel(s){if(!s)return{big:"—",small:"날짜 미정"};const [y,m,d]=s
 function dur(text){const n=(text||"").replace(/\s/g,"").length;const sec=Math.round(n/CPM*60);return{n,all:(text||"").length,sec,txt:sec?`${Math.floor(sec/60)}분 ${pad2(sec%60)}초`:"0초"}}
 function note(msg){const n=$("note");n.textContent=msg;n.style.display=msg?"block":"none"}
 
-function drawList(){
+function drawListOld(){
   const q=$("q").value.trim().toLowerCase();const t=today();
   let arr=[...items.values()].filter(x=>{
     if(filter==="진행중"&&(x.status==="완료"))return false;
@@ -250,9 +286,9 @@ function drawList(){
   $("list").innerHTML=h;
 }
 $("q").oninput=drawList;
-$("list").onclick=e=>{const b=e.target.closest(".item");if(b)open(b.dataset.id)};
 
-function stats(){const u=dur($("body").value);const tgt=parseFloat($("f_min").value)||0;let s=`${u.all.toLocaleString()}자 · 예상 낭독 ${u.txt}`;
+
+function statsOld(){const u=dur($("body").value);const tgt=parseFloat($("f_min").value)||0;let s=`${u.all.toLocaleString()}자 · 예상 낭독 ${u.txt}`;
   if(tgt){const diff=u.sec-tgt*60;s+=Math.abs(diff)<=20?` · 목표 ${tgt}분에 맞음`:diff>0?` · <span class="over">목표보다 ${Math.round(diff)}초 김</span>`:` · 목표보다 ${Math.round(-diff)}초 짧음`}
   $("stats").innerHTML=s}
 
@@ -278,7 +314,7 @@ function persist(x){markChanged()}
 $("delBtn").onclick=()=>{$("delBox").style.display="flex"};
 function hideDel(){$("delBox").style.display="none"}
 $("delNo").onclick=hideDel;
-$("delYes").onclick=async()=>{if(!cur)return;const id=cur.id;clearTimeout(saveT);dirty=false;items.delete(id);cur=null;hideDel();$("form").hidden=true;$("none").style.display="block";document.body.classList.remove("editing");drawList();
+$("delYes").onclick=async()=>{if(!cur)return;const id=cur.id;clearTimeout(saveT);dirty=false;items.delete(id);cur=null;sel=null;hideDel();$("form").hidden=true;$("none").style.display="block";document.body.classList.remove("editing");drawList();
   deleted[id]=Date.now();markChanged()};
 
 $("copyBtn").onclick=async()=>{try{await navigator.clipboard.writeText($("body").value);$("copyBtn").textContent="복사됨"}catch(e){$("body").select();$("copyBtn").textContent="선택됨 · Ctrl+C"}setTimeout(()=>$("copyBtn").textContent="본문 복사",1800)};
@@ -409,7 +445,7 @@ function lock(msg){document.body.classList.add("locked");$("lockBox").hidden=tru
   if(getEnc()){showGate("pin");$("perr").textContent=msg||"";setTimeout(()=>$("p_pin").focus(),50)}
   else{showGate("token");$("gerr").textContent=msg||"";if(cfg){$("g_owner").value=cfg.owner;$("g_repo").value=cfg.repo}}}
 function wipe(){try{localStorage.removeItem(CFG);localStorage.removeItem(CACHE)}catch(e){}
-  cfg=null;items.clear();deleted={};sha=null;pending=false;cur=null;$("form").hidden=true;$("none").style.display="block";document.body.classList.remove("editing");drawList()}
+  cfg=null;items.clear();deleted={};sha=null;pending=false;cur=null;sel=null;$("view").hidden=true;$("form").hidden=true;$("none").style.display="block";document.body.classList.remove("editing");drawList()}
 async function settle(){flush();if(pending){await push();for(let i=0;i<20&&(pending||pushing);i++)await new Promise(r=>setTimeout(r,250))}return !pending}
 $("gform").onsubmit=async e=>{e.preventDefault();$("gerr").textContent="";$("gbtn").disabled=true;
   const prev=cfg;cfg={owner:$("g_owner").value.trim(),repo:$("g_repo").value.trim(),token:$("g_token").value.trim()};
@@ -440,6 +476,89 @@ window.addEventListener("online",()=>{pending?push():refresh()});
 setInterval(()=>{if(!document.hidden&&Date.now()-lastPull>90000)refresh()},30000);
 window.addEventListener("beforeunload",e=>{if(pending){push();e.preventDefault();e.returnValue=""}});
 if(cfg&&cfg.token)start();else lock("");
+
+/* 보기 화면: 학교(행사)별로 묶고, 길이·버전을 골라 읽는다 */
+let sel=null; // {g, id, ver}
+const gOf=x=>x.group||x.id;
+function secs(body){
+  body=body||"";const re=/^【([^】\n]+)】[ \t]*$/gm;const hs=[];let m;
+  while((m=re.exec(body)))hs.push({label:m[1],start:m.index,end:re.lastIndex});
+  if(!hs.length)return[{key:"",name:"원고",text:body.trim()}];
+  const out=[];const pre=body.slice(0,hs[0].start).trim();if(pre)out.push({key:"",name:"머리말",text:pre});
+  hs.forEach((h,i)=>{const t=body.slice(h.end,i+1<hs.length?hs[i+1].start:body.length).trim();
+    const parts=h.label.split("·").map(z=>z.trim()).filter(z=>z&&!/^예상/.test(z));
+    const key=(parts[0]||"").replace(/^버전\s*/,"");out.push({key,name:parts.slice(1).join(" · ")||parts[0]||"",text:t})});
+  return out}
+const mmss=s=>`${Math.floor(s/60)}:${pad2(s%60)}`;
+function groups(list){const m=new Map();for(const x of list){const g=gOf(x);if(!m.has(g))m.set(g,[]);m.get(g).push(x)}
+  for(const a of m.values())a.sort((p,q)=>(p.min||0)-(q.min||0));return m}
+function gTitle(a){const x=a[0];return x.group||x.title||"제목 없는 축사"}
+function drawList(){
+  const q=$("q").value.trim().toLowerCase();const t=today();
+  const arr=[...items.values()].filter(x=>{
+    if(filter==="진행중"&&x.status==="완료")return false;
+    if(STATUSES.includes(filter)&&x.status!==filter)return false;
+    if(!q)return true;return [x.group,x.title,x.host,x.place,x.body,x.memo,x.guests].join(" ").toLowerCase().includes(q)});
+  const gs=[...groups(arr).entries()];
+  const dOf=a=>a[0].date||"",up=gs.filter(([g,a])=>!dOf(a)||dOf(a)>=t).sort((p,q)=>(dOf(p[1])||"9999").localeCompare(dOf(q[1])||"9999")||(p[1][0].time||"").localeCompare(q[1][0].time||"")||gTitle(p[1]).localeCompare(gTitle(q[1])));
+  const past=gs.filter(([g,a])=>dOf(a)&&dOf(a)<t).sort((p,q)=>dOf(q[1]).localeCompare(dOf(p[1])));
+  const curG=sel?sel.g:(cur?gOf(cur):null);
+  const row=([g,a])=>{const x=a[0];const d=dlabel(x.date);
+    const lens=a.length>1?a.map(y=>(y.min||"?")+"분").join(" · "):"";
+    const vs=secs(x.body).filter(s=>s.text);const vtxt=vs.length>1?`버전 ${vs.length}개`:(dur(x.body).n?dur(x.body).txt:"원고 없음");
+    return `<button type="button" class="item" data-g="${esc(g)}" aria-current="${curG===g}">
+    <span class="date">${esc(d.big)}<small>${esc(d.small)}</small></span>
+    <span><b>${esc(gTitle(a))}</b><span class="meta"><span class="st ${esc(x.status)}">${esc(x.status)}</span>${x.time?`<span>${esc(x.time)}</span>`:""}${lens?`<span>${esc(lens)}</span>`:""}<span>${esc(vtxt)}</span></span></span></button>`};
+  let h="";
+  if(up.length)h+=`<p class="grp">다가오는 행사 ${up.length}</p>`+up.map(row).join("");
+  if(past.length)h+=`<p class="grp">지난 행사 ${past.length}</p>`+past.map(row).join("");
+  if(!h)h=items.size?`<div class="empty">조건에 맞는 원고가 없습니다.</div>`:`<div class="empty">아직 원고가 없습니다.<br>위의 <b>+ 새 축사</b>로 시작하세요.</div>`;
+  $("list").innerHTML=h;
+  if(!sel&&!cur&&up.length+past.length&&window.innerWidth>860&&!document.body.classList.contains("locked")){const f=(up[0]||past[0]);openGroup(f[0],false)}
+  else if(sel&&!$("view").hidden)drawView();
+}
+$("list").onclick=e=>{const b=e.target.closest(".item");if(b)openGroup(b.dataset.g,true)};
+function groupDocs(g){return [...items.values()].filter(x=>gOf(x)===g).sort((p,q)=>(p.min||0)-(q.min||0))}
+function openGroup(g,user){const a=groupDocs(g);if(!a.length)return;flush();cur=null;
+  const keep=sel&&sel.g===g&&items.has(sel.id)?sel.id:null;
+  sel={g,id:keep||a[0].id,ver:sel?sel.ver:null};
+  $("form").hidden=true;$("none").style.display="none";$("view").hidden=false;
+  if(user)document.body.classList.add("editing");
+  drawView();drawList();if(user)window.scrollTo(0,0)}
+function drawView(){if(!sel)return;const a=groupDocs(sel.g);if(!a.length){sel=null;$("view").hidden=true;$("none").style.display="block";return}
+  let x=a.find(y=>y.id===sel.id)||a[0];sel.id=x.id;
+  const vs=secs(x.body).filter(s=>s.text);let v=vs.find(s=>s.key===sel.ver)||vs[0];if(v)sel.ver=v.key;
+  const d=dlabel(x.date);
+  $("vKick").textContent=[x.date?`${d.big} ${d.small}`:"날짜 미정",x.time,x.place,x.host].filter(Boolean).join(" · ");
+  $("vTitle").textContent=gTitle(a);
+  $("vStatus").className="st "+x.status;$("vStatus").textContent=x.status;
+  $("vLen").innerHTML=a.length>1?a.map(y=>`<button type="button" role="tab" data-id="${esc(y.id)}" aria-selected="${y.id===x.id}">${esc(y.min?y.min+"분":y.title)}</button>`).join(""):"";
+  $("vLen").hidden=a.length<2;
+  const tgt=(x.min||0)*60;
+  $("vVer").innerHTML=vs.length>1?vs.map(s=>{const u=dur(s.text);const off=tgt&&Math.abs(u.sec-tgt)>20;
+    return `<button type="button" data-k="${esc(s.key)}" aria-pressed="${s===v}"><b>${esc(s.key||"·")}</b><span>${esc(s.name)}</span><em class="${off?"off":""}">${mmss(u.sec)}</em></button>`}).join(""):"";
+  $("vVer").hidden=vs.length<2;
+  const u=v?dur(v.text):dur("");
+  let st=`${u.n.toLocaleString()}자 · 예상 ${u.txt}`;
+  if(tgt){const diff=u.sec-tgt;st+=Math.abs(diff)<=20?` · 목표 ${x.min}분에 맞음`:diff>0?` · <span class="over">목표보다 ${diff}초 김</span>`:` · 목표보다 ${-diff}초 짧음`}
+  $("vName").textContent=v&&v.key?`버전 ${v.key}${v.name?" · "+v.name:""}`:"원고";
+  $("vStat").innerHTML=st;
+  $("vBody").textContent=v?v.text:"(본문이 비어 있습니다)";
+  $("vMemo").textContent=x.memo?("메모 · "+x.memo):"";
+}
+$("vLen").onclick=e=>{const b=e.target.closest("button");if(!b)return;sel.id=b.dataset.id;drawView()};
+$("vVer").onclick=e=>{const b=e.target.closest("button");if(!b)return;sel.ver=b.dataset.k;drawView()};
+const curV=()=>{const x=items.get(sel.id);const vs=secs(x.body).filter(s=>s.text);return{x,v:vs.find(s=>s.key===sel.ver)||vs[0]}};
+$("vRead").onclick=()=>{const {x,v}=curV();$("rTitle").textContent=`${gTitle(groupDocs(sel.g))} · ${x.min?x.min+"분용":""}${v&&v.key?" · 버전 "+v.key:""} · ${dur(v?v.text:"").txt}`;
+  $("rtext").textContent=v?v.text:"";rApply();$("reader").style.display="flex";$("rtext").scrollTop=0;$("rClose").focus()};
+$("vCopy").onclick=async()=>{const {v}=curV();const b=$("vCopy");try{await navigator.clipboard.writeText(v?v.text:"");b.textContent="복사됨"}catch(e){b.textContent="복사 안 됨"}setTimeout(()=>b.textContent="이 버전 복사",1800)};
+$("vEdit").onclick=()=>{const id=sel.id;$("view").hidden=true;open(id)};
+$("vBack").onclick=()=>{document.body.classList.remove("editing")};
+$("toView").onclick=()=>{if(!cur)return;const g=gOf(cur),id=cur.id;flush();sel={g,id,ver:sel&&sel.g===g?sel.ver:null};openGroup(g,true)};
+function stats(){const vs=secs($("body").value).filter(s=>s.text);
+  if(vs.length<2){statsOld();return}
+  const tgt=(parseFloat($("f_min").value)||0)*60;
+  $("stats").innerHTML=`버전 ${vs.length}개 · `+vs.map(s=>{const u=dur(s.text);const off=tgt&&Math.abs(u.sec-tgt)>20;return `${esc(s.key)} <span class="${off?"over":""}">${mmss(u.sec)}</span>`}).join(" · ")}
 
 }
 </script>
