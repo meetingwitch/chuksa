@@ -94,7 +94,9 @@ label textarea{resize:vertical;min-height:72px;line-height:1.5}
 #lockBox[hidden]{display:none}
 #lockBox h2{font:700 26px/1.25 "Gowun Batang",serif;margin:0}
 body:not(.locked) #lockBox:not([hidden])~main{display:none}
-body.locked main,body.locked #newBtn,body.locked #lockBtn,body.locked #syncTxt{display:none}
+body.locked main,body.locked #newBtn,body.locked #lockBtn,body.locked #exitBtn,body.locked #syncTxt{display:none}
+#exitBtn,body.viewer #newBtn,body.viewer #lockBtn,body.viewer #vEdit{display:none}
+body.viewer:not(.locked) #exitBtn{display:inline-block}
 body.locked #gate{display:block}
 header .ghost{color:var(--ribink);border-color:color-mix(in srgb,var(--ribink) 45%,transparent)}
 #syncTxt{font-size:13px;opacity:.85;white-space:nowrap}
@@ -128,19 +130,21 @@ textarea#aiOut{width:100%;min-height:200px;border:1px solid var(--line);resize:v
   <div class="sub">축사·격려사·인사말 원고를 모아 두고, 어디서든 꺼내 읽는 곳</div>
   <span id="syncTxt"></span>
   <button class="pri" id="newBtn" type="button">+ 새 축사</button>
+  <button class="ghost" id="exitBtn" type="button">나가기</button>
   <button class="ghost" id="lockBtn" type="button" title="이 기기에서 토큰과 원고 사본을 지웁니다">잠그기</button>
 </header>
 <div id="note" role="status"></div>
 <section id="gate">
   <h2>잠긴 원고함입니다</h2>
-  <p>원고는 비공개 깃허브 저장소에 있습니다. 그 저장소에 접근할 수 있는 개인 토큰을 넣어야 열립니다. 토큰은 이 기기 브라우저에만 저장됩니다.</p>
+  <p>비밀번호를 넣으면 원고를 볼 수 있습니다.</p>
   <form id="pinGate" autocomplete="off" hidden>
-    <label>잠금 비밀번호<input id="p_pin" type="password" required></label>
+    <label>비밀번호<input id="p_pin" type="password" required autofocus></label>
     <p id="perr" role="alert"></p>
     <button class="pri" type="submit" id="pbtn">열기</button>
-    <button class="ghost" type="button" id="newTok">비밀번호를 잊었어요 · 토큰으로 새로 연결</button>
+    <button class="ghost" type="button" id="newTok">편집자 연결 (토큰)</button>
   </form>
-  <form id="gform" autocomplete="off">
+  <button class="ghost" type="button" id="toPin" hidden>← 비밀번호로 열기</button>
+  <form id="gform" autocomplete="off" hidden>
     <label>저장소 주인 (깃허브 아이디)<input id="g_owner" value="meetingwitch" required></label>
     <label>원고 저장소 (Private)<input id="g_repo" value="chuksa-data" required></label>
     <label>개인 토큰<input id="g_token" type="password" placeholder="github_pat_…" required></label>
@@ -407,7 +411,7 @@ async function push(){
   try{
     for(let i=0;i<5;i++){
       const r=await gh("PUT",`${repoPath()}/contents/${FILE}`,{message:"축사함 저장 "+new Date().toLocaleString("ko-KR"),content:b64e(JSON.stringify(snapshot(),null,1)),...(sha?{sha}:{})});
-      if(r.ok){sha=(await r.json()).content.sha;pending=false;cache();lastPull=Date.now();sync("저장됨");if(cur&&!dirty)$("saved").textContent="저장됨 · 방금";note("");break}
+      if(r.ok){sha=(await r.json()).content.sha;pending=false;cache();lastPull=Date.now();sync("저장됨");if(cur&&!dirty)$("saved").textContent="저장됨 · 방금";note("");schedulePublish();break}
       if(r.status===409||r.status===422){const rem=await pull();sha=rem.sha;merge(rem.data);drawList();continue}
       if(r.status===403||r.status===404)throw new Error("쓰기 권한이 없습니다. 토큰의 Contents 권한을 Read and write로 했는지 확인하세요.");
       throw new Error("저장 실패 ("+r.status+")")}
@@ -420,9 +424,8 @@ async function refresh(){
   try{const rem=await pull();lastPull=Date.now();if(rem.sha!==sha){merge(rem.data);if(!pending)sha=rem.sha;cache();drawList()}
     if(pending){sha=rem.sha;push()}else sync("최신")}
   catch(e){if(e.code==="auth")lock(e.message);else sync("오프라인")}}
-function lock(msg){document.body.classList.add("locked");$("gerr").textContent=msg||"";if(cfg){$("g_owner").value=cfg.owner;$("g_repo").value=cfg.repo}}
 async function start(){
-  document.body.classList.remove("locked");
+  document.body.classList.remove("locked");viewer=false;document.body.classList.remove("viewer");loadSettings();
   try{const c=JSON.parse(localStorage.getItem(CACHE)||"null");
     if(c&&c.owner===cfg.owner&&c.repo===cfg.repo){sha=c.sha||null;pending=!!c.pending;deleted=c.deleted||{};for(const x of Object.values(c.items||{}))if(x&&x.id)items.set(x.id,x);drawList()}}catch(e){}
   sync("불러오는 중…");
@@ -440,10 +443,10 @@ async function seal(pin,obj){const salt=crypto.getRandomValues(new Uint8Array(16
   return{salt:b64(salt),iv:b64(iv),ct:b64(ct)}}
 async function unseal(pin,e){const pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(e.iv)},await keyFrom(pin,unb64(e.salt)),unb64(e.ct));return JSON.parse(new TextDecoder().decode(pt))}
 const getEnc=()=>{try{return JSON.parse(localStorage.getItem(ENC)||"null")}catch(e){return null}};
-function showGate(mode){$("pinGate").hidden=mode!=="pin";$("gform").hidden=mode==="pin";$("tokHelp").hidden=mode==="pin"}
+function showGate(mode){$("pinGate").hidden=mode!=="pin";$("gform").hidden=mode==="pin";$("tokHelp").hidden=mode==="pin";$("toPin").hidden=mode==="pin"}
 function lock(msg){document.body.classList.add("locked");$("lockBox").hidden=true;
-  if(getEnc()){showGate("pin");$("perr").textContent=msg||"";setTimeout(()=>$("p_pin").focus(),50)}
-  else{showGate("token");$("gerr").textContent=msg||"";if(cfg){$("g_owner").value=cfg.owner;$("g_repo").value=cfg.repo}}}
+  if(msg&&!getEnc()&&cfg){showGate("token");$("gerr").textContent=msg;$("g_owner").value=cfg.owner;$("g_repo").value=cfg.repo;return}
+  showGate("pin");$("perr").textContent=msg||"";setTimeout(()=>$("p_pin").focus(),50)}
 function wipe(){try{localStorage.removeItem(CFG);localStorage.removeItem(CACHE)}catch(e){}
   cfg=null;items.clear();deleted={};sha=null;pending=false;cur=null;sel=null;$("view").hidden=true;$("form").hidden=true;$("none").style.display="block";document.body.classList.remove("editing");drawList()}
 async function settle(){flush();if(pending){await push();for(let i=0;i<20&&(pending||pushing);i++)await new Promise(r=>setTimeout(r,250))}return !pending}
@@ -452,10 +455,15 @@ $("gform").onsubmit=async e=>{e.preventDefault();$("gerr").textContent="";$("gbt
   try{await pull();localStorage.setItem(CFG,JSON.stringify(cfg));localStorage.removeItem(ENC);$("g_token").value="";items.clear();deleted={};sha=null;pending=false;await start()}
   catch(err){cfg=prev;$("gerr").textContent=err.message||String(err)}
   $("gbtn").disabled=false};
-$("pinGate").onsubmit=async e=>{e.preventDefault();$("perr").textContent="";$("pbtn").disabled=true;
-  try{const c=await unseal($("p_pin").value,getEnc());cfg=c;localStorage.setItem(CFG,JSON.stringify(cfg));$("p_pin").value="";await start()}
-  catch(err){$("perr").textContent=err&&err.name==="OperationError"?"비밀번호가 맞지 않습니다.":(err.message||String(err))}
+$("pinGate").onsubmit=async e=>{e.preventDefault();$("perr").textContent="";$("pbtn").disabled=true;const pw=$("p_pin").value;
+  try{let ok=false;
+    if(getEnc()){try{cfg=await unseal(pw,getEnc());ok=true}catch(x){}}
+    if(ok){localStorage.setItem(CFG,JSON.stringify(cfg));$("p_pin").value="";await start()}
+    else if(await openViewer(pw)){$("p_pin").value=""}
+    else $("perr").textContent="비밀번호가 맞지 않습니다."}
+  catch(err){$("perr").textContent=err.message||String(err)}
   $("pbtn").disabled=false};
+$("toPin").onclick=()=>{showGate("pin");$("p_pin").focus()};
 $("newTok").onclick=()=>{showGate("token");$("g_token").focus()};
 $("lockBtn").onclick=async()=>{
   if(getEnc()){if(!await settle()){note("저장되지 않은 변경이 있어 잠그지 않았습니다. 인터넷 연결을 확인한 뒤 다시 눌러 주세요.");return}
@@ -475,7 +483,36 @@ window.addEventListener("focus",()=>{if(Date.now()-lastPull>20000)refresh()});
 window.addEventListener("online",()=>{pending?push():refresh()});
 setInterval(()=>{if(!document.hidden&&Date.now()-lastPull>90000)refresh()},30000);
 window.addEventListener("beforeunload",e=>{if(pending){push();e.preventDefault();e.returnValue=""}});
-if(cfg&&cfg.token)start();else lock("");
+
+
+/* 열람용 사본: 비밀번호로 암호화해 공개 저장소(화면 저장소)에 둔다. 메모는 빼고 올린다. */
+const SITE_OWNER=(location.hostname.endsWith(".github.io")?location.hostname.split(".")[0]:"meetingwitch");
+const SITE_REPO=(location.hostname.endsWith(".github.io")?(location.pathname.split("/").filter(Boolean)[0]||"chuksa"):"chuksa"), VIEWFILE="view.enc.json", VPW="chuksa_view_pw";
+let viewPw=null, pubT=null, lastPub="", viewSha=null, viewer=false;
+function viewSnap(){const out={};for(const[id,x]of items){const{memo,...rest}=x;out[id]=rest}return out}
+async function loadSettings(){try{const r=await gh("GET",`${repoPath()}/contents/settings.json`);if(!r.ok)return;const j=await r.json();viewPw=JSON.parse(b64d(j.content)).viewPassword||null;if(lastPub==="")schedulePublish()}catch(e){}}
+function schedulePublish(){if(!viewPw||viewer)return;clearTimeout(pubT);pubT=setTimeout(publishView,4000)}
+async function publishView(){if(!viewPw||!cfg)return;const snap=JSON.stringify(viewSnap());if(snap===lastPub)return;
+  try{const path=`/repos/${encodeURIComponent(SITE_OWNER)}/${encodeURIComponent(SITE_REPO)}/contents/${VIEWFILE}`;
+    if(!viewSha){const g=await gh("GET",path);if(g.ok)viewSha=(await g.json()).sha}
+    const env=await seal(viewPw,{v:1,at:new Date().toISOString(),items:JSON.parse(snap)});
+    let r=await gh("PUT",path,{message:"열람용 사본 갱신",content:b64e(JSON.stringify(env)),...(viewSha?{sha:viewSha}:{})});
+    if(r.status===409||r.status===422){const g=await gh("GET",path);viewSha=g.ok?(await g.json()).sha:null;r=await gh("PUT",path,{message:"열람용 사본 갱신",content:b64e(JSON.stringify(env)),...(viewSha?{sha:viewSha}:{})})}
+    if(r.ok){viewSha=(await r.json()).content.sha;lastPub=snap}
+    else if(r.status===403||r.status===404)note("열람용 사본을 올리지 못했습니다. 토큰에 화면 저장소("+SITE_REPO+") 쓰기 권한이 필요합니다.")}
+  catch(e){}}
+async function fetchView(){const r=await fetch(`${API}/repos/${encodeURIComponent(SITE_OWNER)}/${encodeURIComponent(SITE_REPO)}/contents/${VIEWFILE}`,{cache:"no-store",headers:{Accept:"application/vnd.github+json"}});
+  if(!r.ok)throw new Error("열람용 원고를 불러오지 못했습니다 ("+r.status+")");const j=await r.json();
+  let txt=j.content?b64d(j.content):"";if(!txt&&j.download_url){txt=await (await fetch(j.download_url,{cache:"no-store"})).text()}return JSON.parse(txt)}
+async function openViewer(pw,quiet){let env;try{env=await fetchView()}catch(e){if(quiet)return false;throw e}
+  let data;try{data=await unseal(pw,env)}catch(e){return false}
+  viewer=true;document.body.classList.add("viewer");document.body.classList.remove("locked");try{sessionStorage.setItem(VPW,pw)}catch(e){}
+  items.clear();for(const x of Object.values(data.items||{}))if(x&&x.id)items.set(x.id,x);
+  sync("열람 전용");sel=null;cur=null;$("form").hidden=true;drawList();return true}
+async function viewerRefresh(){if(!viewer)return;let pw=null;try{pw=sessionStorage.getItem(VPW)}catch(e){}if(!pw)return;
+  try{const env=await fetchView();const data=await unseal(pw,env);const keep=sel;items.clear();for(const x of Object.values(data.items||{}))if(x&&x.id)items.set(x.id,x);sel=keep;drawList()}catch(e){}}
+$("exitBtn").onclick=()=>{try{sessionStorage.removeItem(VPW)}catch(e){}viewer=false;document.body.classList.remove("viewer");items.clear();sel=null;$("view").hidden=true;drawList();lock("")};
+window.addEventListener("focus",()=>{if(viewer)viewerRefresh()});
 
 /* 보기 화면: 학교(행사)별로 묶고, 길이·버전을 골라 읽는다 */
 let sel=null; // {g, id, ver}
@@ -559,6 +596,10 @@ function stats(){const vs=secs($("body").value).filter(s=>s.text);
   if(vs.length<2){statsOld();return}
   const tgt=(parseFloat($("f_min").value)||0)*60;
   $("stats").innerHTML=`버전 ${vs.length}개 · `+vs.map(s=>{const u=dur(s.text);const off=tgt&&Math.abs(u.sec-tgt)>20;return `${esc(s.key)} <span class="${off?"over":""}">${mmss(u.sec)}</span>`}).join(" · ")}
+
+if(cfg&&cfg.token)start();
+else{let pw=null;try{pw=sessionStorage.getItem(VPW)}catch(e){}
+  if(pw)openViewer(pw,true).then(ok=>{if(!ok)lock("")});else lock("")}
 
 }
 </script>
